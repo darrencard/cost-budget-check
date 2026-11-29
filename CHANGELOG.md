@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0, 2026-11-29
+
+- `--prompt-version FEATURE=LABEL` and `--prior-prompt-version FEATURE=LABEL` name the prompt or system prompt version in each window; a change prints as its own line under "What moved cost per task", beside the usage part. `--prior-prompt-version` needs `--prior-window`.
+- Why: a preliminary study (Nov 2026, one model, 295 sessions) changed only the framing in the prompt and saw turns per task rise on both tasks while one task's fix stayed identical. Wording is a cost driver, like a model or harness change.
+- 2 tests.
+
 ## 0.5.0, 2026-11-29
 
 - Human review time per task: an optional `review_minutes` column in the tasks file (minutes people spent reviewing and correcting those tasks, as recorded, never estimated) prints review time per task and per task that worked, beside cost per task, with the period before. It has no budget line, is never converted to money and never changes a status. Ledger rows `<feature>.review_per_task`, `.review_per_success`, `.prior.review_per_task`.

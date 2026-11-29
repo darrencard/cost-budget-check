@@ -688,6 +688,7 @@ class ChangeSplit(unittest.TestCase):
         i = args.index("--landing")
         del args[i : i + 2]
         args += ["--harness", "quote-drafting=Agent SDK 2.1", "--prior-harness", "quote-drafting=Agent SDK 2.0"]
+        args += ["--prompt-version", "quote-drafting=quote-v4", "--prior-prompt-version", "quote-drafting=quote-v3"]
         import os
 
         here = os.getcwd()
@@ -727,6 +728,19 @@ class ChangeSplit(unittest.TestCase):
 
     def test_a_harness_change_is_its_own_line(self):
         self.assertIn("Harness change: Agent SDK 2.0 in the period before, Agent SDK 2.1 now.", self.report)
+
+    def test_a_prompt_change_is_its_own_line(self):
+        self.assertEqual(self.f["change_split"]["prompt"], {"now": "quote-v4", "prior": "quote-v3", "changed": True})
+        self.assertIn("Prompt change: quote-v3 in the period before, quote-v4 now. Wording alone can move AI usage per task.", self.report)
+
+    def test_prior_prompt_version_needs_a_prior_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = acme_args(d)
+            if "--prior-window" in args:
+                args = _drop_prior(args)
+            code, _, err = run_quiet([*args, "--prior-prompt-version", "visit-notes=x"])
+        self.assertEqual(code, 1)
+        self.assertIn("--prior-prompt-version needs --prior-window", err)
 
     def test_every_split_figure_has_a_ledger_row(self):
         ids = {r["id"] for r in self.result["ledger"]}
@@ -921,7 +935,7 @@ class Visual(unittest.TestCase):
         self.assertEqual(meta, "Cost budget check")
         public, fold = self.page.split("For your engineers", 1)
         self.assertNotIn("cost-budget-check", svgkit.page_text(public).lower())
-        self.assertIn("cost-budget-check 0.5.0", fold)
+        self.assertIn("cost-budget-check 0.6.0", fold)
 
     def test_models_are_named_by_price(self):
         self.assertEqual(page.model_names(self.result), {"vendor-a/xl": "the large model", "vendor-a/large": "the standard model"})
@@ -1051,7 +1065,7 @@ class House(unittest.TestCase):
     def test_versions_agree(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         skill = re.search(r'version: "([^"]+)"', (SKILL / "SKILL.md").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({plugin, skill, check.VERSION}, {"0.5.0"})
+        self.assertEqual({plugin, skill, check.VERSION}, {"0.6.0"})
 
     def test_fixture_prices_are_marked_illustrative(self):
         data = json.loads((ACME / "pricing.json").read_text(encoding="utf-8"))

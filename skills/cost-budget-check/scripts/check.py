@@ -61,7 +61,7 @@ import pricing as pricing_mod  # noqa: E402
 import readers  # noqa: E402
 
 TOOL = "cost-budget-check"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 WITHIN = "within budget"
 OVER = "over budget"
 RECONCILE_TOLERANCE = 0.02
@@ -242,13 +242,16 @@ def prior_lines(f: Json, recs: list[readers.Record], tasks: int | None, task_sou
         c["change_display"] = ledger.add(f"{name}.{key}.change", f"{name} {key.replace('_', ' ')} since the prior window", c["change"], fmt_pct(c["change"]), "this window / prior window - 1", sources)
 
 
-def change_split(f: Json, ledger: Ledger, sources: list[str], window: str, harness: str | None, prior_harness: str | None) -> None:
+def change_split(f: Json, ledger: Ledger, sources: list[str], window: str, harness: str | None, prior_harness: str | None, prompt: str | None = None, prior_prompt: str | None = None) -> None:
     """What moved cost per task since the prior window, as two parts that add up with nothing left over:
     AI usage per task at the old price, (T1 - T0) x P0, and AI price per unit at the new usage, T1 x (P1 - P0).
     A model that ran in one window and not the other, and a change of harness, are named beside the price part,
-    since either moves the price per token."""
+    since either moves the price per token. A change of prompt version is named beside the usage part, since the
+    words in a prompt move how many turns, and so tokens, a task takes."""
     if harness:
         f["harness"] = harness
+    if prompt:
+        f["prompt_version"] = prompt
     p = f.get("prior_raw")
     if not p:
         return
@@ -261,6 +264,8 @@ def change_split(f: Json, ledger: Ledger, sources: list[str], window: str, harne
     }
     if harness or prior_harness:
         split["harness"] = {"now": harness, "prior": prior_harness, "changed": harness != prior_harness}
+    if prompt or prior_prompt:
+        split["prompt"] = {"now": prompt, "prior": prior_prompt, "changed": prompt != prior_prompt}
     c = f["checks"].get("cost_per_task")
     if c and c.get("prior") is not None and p["tokens_per_task"]:
         t0, p0 = p["tokens_per_task"], p["price_per_token"]
@@ -328,6 +333,10 @@ def run(args: argparse.Namespace) -> Json:
     prior_harness = pairs(args.prior_harness, "--prior-harness")
     if prior_harness and not args.prior_window:
         raise readers.InputError("--prior-harness needs --prior-window too.")
+    prompt_version = pairs(args.prompt_version, "--prompt-version")
+    prior_prompt_version = pairs(args.prior_prompt_version, "--prior-prompt-version")
+    if prior_prompt_version and not args.prior_window:
+        raise readers.InputError("--prior-prompt-version needs --prior-window too.")
 
     ledger = Ledger()
     by_feature: dict[str, list[readers.Record]] = defaultdict(list)
@@ -473,9 +482,12 @@ def run(args: argparse.Namespace) -> Json:
                 f["review_minutes_per_task_prior_display"] = ledger.add(
                     f"{name}.prior.review_per_task", f"{name} human review minutes per task, prior window", preview / ptasks, fmt_minutes(preview / ptasks), "review minutes / tasks, as recorded, " + args.prior_window, [psource]
                 )
-            change_split(f, ledger, src, args.prior_window, harness.get(name), prior_harness.get(name))
-        elif name in harness:
-            f["harness"] = harness[name]
+            change_split(f, ledger, src, args.prior_window, harness.get(name), prior_harness.get(name), prompt_version.get(name), prior_prompt_version.get(name))
+        else:
+            if name in harness:
+                f["harness"] = harness[name]
+            if name in prompt_version:
+                f["prompt_version"] = prompt_version[name]
         stated = [r.stated_cost for r in recs]
         if all(s is not None for s in stated):
             gap = math.fsum(stated) - cost
@@ -682,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--feature-map", action="append", default=[], help="RAW=FEATURE, to rename a key, workspace or tag (repeat)")
     ap.add_argument("--harness", action="append", default=[], help="FEATURE=LABEL, what ran the model calls this window (an agent harness and version), named beside the price change")
     ap.add_argument("--prior-harness", action="append", default=[], help="FEATURE=LABEL, the harness in the prior window; a change is named as its own line")
+    ap.add_argument("--prompt-version", action="append", default=[], help="FEATURE=LABEL, the prompt or system prompt version used this window, named beside the usage change")
+    ap.add_argument("--prior-prompt-version", action="append", default=[], help="FEATURE=LABEL, the prompt version in the prior window; a change is named as its own line")
     ap.add_argument("--window", help="YYYY-MM-DD..YYYY-MM-DD; usage outside it is dropped")
     ap.add_argument("--as-of", help="YYYY-MM-DD; defaults to today")
     ap.add_argument("--tolerance", type=float, default=0.0, help="share over budget the --fail-on gate lets through (default 0); the line still reads over budget")

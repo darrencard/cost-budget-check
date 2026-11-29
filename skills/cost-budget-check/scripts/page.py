@@ -410,6 +410,11 @@ def change_lines(result: Json, f: Json) -> list[str]:
         out.append(f"{who}model change: {models.get(m['model'], m['model'])} ran{when}, not in the period before.")
     for m in s["models_dropped"]:
         out.append(f"{who}model change: {models.get(m, m)} ran in the period before, not in this one.")
+    pv = s.get("prompt")
+    if pv and pv["changed"]:
+        out.append(f"{who}prompt change: {pv['prior'] or 'not given'} in the period before, {pv['now'] or 'not given'} now. Wording alone can move AI usage per task.")
+    elif pv and pv["now"]:
+        out.append(f"{who}prompt: {pv['now']}, the same as the period before.")
     h = s.get("harness")
     if h and h["changed"]:
         out.append(f"{who}harness change: {h['prior'] or 'not given'} in the period before, {h['now'] or 'not given'} now.")

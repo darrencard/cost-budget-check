@@ -4,7 +4,7 @@ description: Checks an AI feature's model spend against the cost budget in its l
 license: MIT. See LICENSE in the repository root.
 metadata:
   author: Dacard
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Cost budget check
@@ -77,7 +77,7 @@ It writes `run/cost_check.html` (one self-contained page in the Leader Report's 
 - **Cost over budget** is priced cost minus tasks x budgeted cost per task. It is split by model as each model's cost minus its token share of the budget, so the parts add up to the whole. The **driver** is the feature and model with the largest part.
 - **Cache reads** are priced at their own rate. OpenAI-style exports, which count cached tokens inside input tokens, have them subtracted first, so no token is priced twice. The rule used is printed per file.
 - **Since then:** with `--prior-window`, each line also shows its value in the period before and the change. Status is always against the budget, never against the prior window.
-- **What moved cost per task:** with `--prior-window` and a task count in both windows, the change in cost per task is split into two parts that add up with nothing left over: AI usage per task, priced at the old price ((tokens per task now - before) x price per token before), and AI price per unit, at today's usage (tokens per task now x (price per token now - before)). A model that ran in one window and not the other is named on its own line with the day it started, and each model shows the dates it ran, so a model change partway through a project is never hidden in an average. Pass `--harness FEATURE=LABEL` and `--prior-harness FEATURE=LABEL` (the agent harness and version that made the calls) and a harness change prints as its own line too: the same model can cost very differently in a different harness.
+- **What moved cost per task:** with `--prior-window` and a task count in both windows, the change in cost per task is split into two parts that add up with nothing left over: AI usage per task, priced at the old price ((tokens per task now - before) x price per token before), and AI price per unit, at today's usage (tokens per task now x (price per token now - before)). A model that ran in one window and not the other is named on its own line with the day it started, and each model shows the dates it ran, so a model change partway through a project is never hidden in an average. Pass `--harness FEATURE=LABEL` and `--prior-harness FEATURE=LABEL` (the agent harness and version that made the calls) and a harness change prints as its own line too: the same model can cost very differently in a different harness. Pass `--prompt-version FEATURE=LABEL` and `--prior-prompt-version FEATURE=LABEL` (the prompt or system prompt version, as the team labels it) and a prompt change prints as its own line beside the usage part: wording alone can change how many turns a task takes.
 - **Human review time:** with `review_minutes` in the tasks file, the check prints review time per task (and per task that worked) beside cost per task, and the period before when the file has it. It is shown, not marked: it has no budget line, is never converted to money, and never changes a line's status. A cheaper model that needs more review moves work onto people; this is where that shows.
 - **Spend with no brief** is listed with its priced cost and no status.
 - **The bill:** billed spend minus priced usage is shown as spend not in the usage given. A gap over 2% is a warning.
