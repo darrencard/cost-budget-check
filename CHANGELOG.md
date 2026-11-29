@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0, 2026-11-29
 
 - Run records priced from their own cache-write split: a record whose usage carries `cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` prices each at its own rate; a split that does not add up to `cache_creation_input_tokens` is refused. Records without the split still follow `--run-records-cache-ttl`. The read note says which rule priced how many records.
 - `tools/transcripts_to_run_records.py` turns Claude Code session transcripts (subagents included) into run records, one per merged pull request, with the split, plus a tasks CSV per window. 5 tests in `tools/`.
