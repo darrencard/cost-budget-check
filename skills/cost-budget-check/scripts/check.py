@@ -61,7 +61,7 @@ import pricing as pricing_mod  # noqa: E402
 import readers  # noqa: E402
 
 TOOL = "cost-budget-check"
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 WITHIN = "within budget"
 OVER = "over budget"
 RECONCILE_TOLERANCE = 0.02
@@ -464,6 +464,7 @@ def run(args: argparse.Namespace) -> Json:
                     "share_display": ledger.add(f"{mid}.share", f"{name} share of tokens on {model}", mtok / total if total else 0.0, f"{mtok / total * 100:.1f}%" if total else "0.0%", "model tokens / feature tokens", files),
                     "cost": mcost,
                     "cost_display": ledger.add(f"{mid}.cost", f"{name} priced cost on {model}", mcost, fmt_money(mcost), "sum of tokens x rate per token type", src),
+                    "list_rate": {"input": table.rate_for(model).input, "output": table.rate_for(model).output},
                     "price_per_token_display": ledger.add(f"{mid}.price_per_token", f"{name} price per token on {model}", mcost / mtok if mtok else 0.0, fmt_price(mcost / mtok if mtok else 0.0), "model cost / model tokens", src),
                     "budget": mcost - mdrift,
                     "budget_display": ledger.add(f"{mid}.budget", f"{name} share of the budget on {model}", mcost - mdrift, fmt_money(mcost - mdrift), "model token share x budgeted cost", src + [b.source]),

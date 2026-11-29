@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1, 2026-11-29
+
+- Models are named by list price (output rate, then input rate, from the pricing table), not by price per unit. Caching pulls price per unit down, so Dacard's build check called a lightly used Sonnet 4.5 "the large model" over a heavily cached Opus 5.5. `cost_check.json` gains `list_rate` per model; a result without it falls back to price per unit.
+- A project title that starts with "The" no longer prints "Review the The build system work".
+- 3 tests. The sample's JSON gains `list_rate`; its page and Markdown are unchanged.
+
 ## 0.7.0, 2026-11-29
 
 - Run records priced from their own cache-write split: a record whose usage carries `cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` prices each at its own rate; a split that does not add up to `cache_creation_input_tokens` is refused. Records without the split still follow `--run-records-cache-ttl`. The read note says which rule priced how many records.
