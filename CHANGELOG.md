@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Run records priced from their own cache-write split: a record whose usage carries `cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` prices each at its own rate; a split that does not add up to `cache_creation_input_tokens` is refused. Records without the split still follow `--run-records-cache-ttl`. The read note says which rule priced how many records.
+- `tools/transcripts_to_run_records.py` turns Claude Code session transcripts (subagents included) into run records, one per merged pull request, with the split, plus a tasks CSV per window. 5 tests in `tools/`.
+- Why: Dacard's own build check (2026-11-23..29) had 60.2% of its cache-write tokens on the five-minute cache; one flag for all of them overpriced the week.
+- 2 tests.
+
 ## 0.6.0, 2026-11-29
 
 - `--prompt-version FEATURE=LABEL` and `--prior-prompt-version FEATURE=LABEL` name the prompt or system prompt version in each window; a change prints as its own line under "What moved cost per task", beside the usage part. `--prior-prompt-version` needs `--prior-window`.

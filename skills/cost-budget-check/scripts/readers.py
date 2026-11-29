@@ -343,10 +343,13 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
     one task, or, when a file is an object whose every value has a usage block, each value is one task.
     Its date is the first YYYY-MM-DD in its path, if any. These records do not split cache writes by
     duration, so cache_ttl says which they are: "5m" (the default) or "1h". Claude Code writes the
-    one-hour cache; the stated cost beside the priced cost shows which fits.
+    one-hour cache; the stated cost beside the priced cost shows which fits. A record whose usage carries
+    the API's own split (cache_creation.ephemeral_5m_input_tokens and ephemeral_1h_input_tokens) is priced
+    from that split instead, and refused if the split does not add up to cache_creation_input_tokens.
     """
     out = Read()
     skipped = 0
+    split = 0
     for path, key, data in run_objects(paths):
         usage = data.get("usage") if isinstance(data, dict) else None
         if not isinstance(usage, dict) or not data.get("model"):
@@ -360,7 +363,17 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
             "cache_write": 0,
             "cache_write_1h": 0,
         }
-        tokens["cache_write_1h" if cache_ttl == "1h" else "cache_write"] = whole(usage.get("cache_creation_input_tokens"), "cache write tokens", where)
+        written = whole(usage.get("cache_creation_input_tokens"), "cache write tokens", where)
+        parts = usage.get("cache_creation")
+        if isinstance(parts, dict) and ("ephemeral_5m_input_tokens" in parts or "ephemeral_1h_input_tokens" in parts):
+            five = whole(parts.get("ephemeral_5m_input_tokens"), "five-minute cache write tokens", where)
+            hour = whole(parts.get("ephemeral_1h_input_tokens"), "one-hour cache write tokens", where)
+            if five + hour != written:
+                raise InputError(f"{where}: the cache write split ({five:,} five-minute + {hour:,} one-hour) does not add up to cache_creation_input_tokens ({written:,}).")
+            tokens["cache_write"], tokens["cache_write_1h"] = five, hour
+            split += 1
+        else:
+            tokens["cache_write_1h" if cache_ttl == "1h" else "cache_write"] = written
         stated = usage.get("cost_usd", data.get("total_cost_usd"))
         dated = DATED.search(str(path))
         task = f"{path}#{key}" if key else str(path)
@@ -369,7 +382,13 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
         raise InputError(f"no run record for {feature} has a model and a usage block ({len(paths)} files looked at).")
     ttl = "one-hour" if cache_ttl == "1h" else "five-minute"
     skip = f"; {skipped} file{'s' if skipped != 1 else ''} with no usage block skipped" if skipped else ""
-    out.notes.append(f"{feature}: {len(out.records)} run records read, one task each, cache writes priced at the {ttl} rate{skip}.")
+    if split == len(out.records):
+        rate = "cache writes priced at the five-minute and one-hour rates from each record's own split"
+    elif split:
+        rate = f"cache writes priced from each record's own split in {split} of {len(out.records)}, the rest at the {ttl} rate"
+    else:
+        rate = f"cache writes priced at the {ttl} rate"
+    out.notes.append(f"{feature}: {len(out.records)} run records read, one task each, {rate}{skip}.")
     return out
 
 
