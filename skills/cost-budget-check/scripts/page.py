@@ -170,20 +170,34 @@ def name(f: Json) -> str:
     return f.get("title") or f["feature"]
 
 
+def after_the(text: str) -> str:
+    """A name to follow "the" in a sentence: a title's own leading "The" is dropped, so "the The build system" never prints."""
+    return re.sub(r"^the\s+", "", text, flags=re.IGNORECASE)
+
+
 def name_of(result: Json, feature: str) -> str:
     return next((name(f) for f in result["features"] if f["feature"] == feature), feature)
 
 
 def model_names(result: Json) -> dict[str, str]:
-    """Plain names for the models, by price per unit across the whole check: the dearest is the large model.
+    """Plain names for the models, by list price in the pricing table: the dearest is the large model.
 
+    List price is the output rate, then the input rate, per million tokens. Price per unit is not used:
+    caching pulls it down, so a heavily cached large model would read cheaper than an uncached small one.
+    A result with no list rates (written by 0.7.0 or earlier) falls back to price per unit.
     Model ids are vendor words; they print only in the engineers' fold."""
-    price: dict[str, float] = {}
+    price: dict[str, tuple[float, float]] = {}
     for f in result["features"]:
         for m in f.get("models", []):
-            if m["tokens"]:
-                price[m["model"]] = max(price.get(m["model"], 0.0), m["cost"] / m["tokens"])
-    ranked = sorted(price, key=lambda k: (-price[k], k))
+            rate = m.get("list_rate")
+            if rate:
+                key = (rate["output"], rate["input"])
+            elif m["tokens"]:
+                key = (m["cost"] / m["tokens"], 0.0)
+            else:
+                continue
+            price[m["model"]] = max(price.get(m["model"], key), key)
+    ranked = sorted(price, key=lambda k: (-price[k][0], -price[k][1], k))
     if len(ranked) == 1:
         return {ranked[0]: "the model"}
     names = {ranked[0]: "the large model", ranked[-1]: "the standard model"}
@@ -243,7 +257,7 @@ def next_step(result: Json) -> tuple[str, str, str]:
         f = next(x for x in result["features"] if x["feature"] == top["feature"])
         lines = [LOWER[k] for k in LINES if f["checks"].get(k, {}).get("status") == "over budget" and k != "cost_per_task"]
         rise = f" and the rise in {' and '.join(lines)}" if lines else ""
-        text = f"Review the {name(f)} work sent to {models.get(top['model'], top['model'])} ({part(top, f)}){rise}. Then bring cost per task back under budget, or change the budget in the landing brief, and run this check again."
+        text = f"Review the {after_the(name(f))} work sent to {models.get(top['model'], top['model'])} ({part(top, f)}){rise}. Then bring cost per task back under budget, or change the budget in the landing brief, and run this check again."
         return text, f.get("decides") or "", due
     over = [f for f in result["features"] if f.get("status") == "over budget"]
     if over:

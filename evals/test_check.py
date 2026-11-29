@@ -162,6 +162,27 @@ class Prices(unittest.TestCase):
         self.assertTrue(t.stale(datetime.date(2027, 3, 1)))
 
 
+class PlainNames(unittest.TestCase):
+    def test_models_are_named_by_list_price_not_by_cached_price_per_unit(self):
+        # A heavily cached dear model has the lowest price per unit; it is still the large model.
+        models = [
+            {"model": "dear", "tokens": 1000, "cost": 0.3, "list_rate": {"input": 4.0, "output": 20.0}},
+            {"model": "mid", "tokens": 10, "cost": 0.01, "list_rate": {"input": 3.0, "output": 15.0}},
+            {"model": "cheap", "tokens": 10, "cost": 0.005, "list_rate": {"input": 0.5, "output": 2.5}},
+        ]
+        names = page.model_names({"features": [{"models": models}]})
+        self.assertEqual(names, {"dear": "the large model", "mid": "the mid-size model", "cheap": "the standard model"})
+
+    def test_a_result_without_list_rates_falls_back_to_price_per_unit(self):
+        models = [{"model": "a", "tokens": 10, "cost": 1.0}, {"model": "b", "tokens": 10, "cost": 2.0}]
+        self.assertEqual(page.model_names({"features": [{"models": models}]}), {"b": "the large model", "a": "the standard model"})
+
+    def test_a_title_that_starts_with_the_never_prints_the_the(self):
+        self.assertEqual(page.after_the("The build system"), "build system")
+        self.assertEqual(page.after_the("Quote drafting"), "Quote drafting")
+        self.assertEqual(page.after_the("Theory work"), "Theory work")
+
+
 class Readers(unittest.TestCase):
     def write(self, name: str, text: str) -> Path:
         d = tempfile.TemporaryDirectory()

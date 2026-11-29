@@ -78,6 +78,10 @@
           "share_display": "90.0%",
           "cost": 7.733879999999999,
           "cost_display": "$7.73",
+          "list_rate": {
+            "input": 3.0,
+            "output": 15.0
+          },
           "price_per_token_display": "$0.00000298",
           "budget": 6.803999999999999,
           "budget_display": "$6.80",
@@ -94,6 +98,10 @@
           "share_display": "10.0%",
           "cost": 1.71864,
           "cost_display": "$1.72",
+          "list_rate": {
+            "input": 6.0,
+            "output": 30.0
+          },
           "price_per_token_display": "$0.00000596",
           "budget": 0.756,
           "budget_display": "$0.76",
