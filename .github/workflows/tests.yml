@@ -33,6 +33,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run the tests
         run: python -m unittest discover -s evals -v
+      - name: Run the converter tests
+        run: python -m unittest discover -s tools -v
 
   lint:
     name: Ruff
