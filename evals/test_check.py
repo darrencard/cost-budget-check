@@ -577,6 +577,28 @@ class LandingLoop(unittest.TestCase):
             opus = pricing.Rate("claude-opus-5-5", 4, 20, 0.2, 5, 8)
             self.assertAlmostEqual(opus.cost(r.records[0].tokens), 0.1956586, places=9)
 
+    def test_run_records_price_each_cache_write_at_its_own_rate_from_the_split(self):
+        with tempfile.TemporaryDirectory() as d:
+            usage = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 300, "cache_creation": {"ephemeral_5m_input_tokens": 200, "ephemeral_1h_input_tokens": 100}}
+            plain = {k: v for k, v in usage.items() if k != "cache_creation"}
+            split = write_json(d, "2026-11-25/split.json", {"model": "m", "usage": usage})
+            lumped = write_json(d, "2026-11-25/lumped.json", {"model": "m", "usage": plain})
+            r = readers.read_run_records("f", [split, lumped], "1h")
+            self.assertEqual((r.records[0].tokens["cache_write"], r.records[0].tokens["cache_write_1h"]), (200, 100))
+            self.assertEqual((r.records[1].tokens["cache_write"], r.records[1].tokens["cache_write_1h"]), (0, 300))  # no split: the flag decides
+            self.assertIn("own split in 1 of 2, the rest at the one-hour rate", r.notes[0])
+            only = readers.read_run_records("f", [split], "5m")
+            self.assertIn("five-minute and one-hour rates from each record's own split", only.notes[0])
+            rate = pricing.Rate("m", 4, 20, 0.2, 5, 8)  # per million tokens
+            self.assertAlmostEqual(rate.cost(r.records[0].tokens), (10 * 4 + 100 * 20 + 1000 * 0.2 + 200 * 5 + 100 * 8) / 1e6, places=12)
+
+    def test_run_records_refuse_a_split_that_does_not_add_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            usage = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 300, "cache_creation": {"ephemeral_5m_input_tokens": 200, "ephemeral_1h_input_tokens": 50}}
+            bad = write_json(d, "2026-11-25/bad.json", {"model": "m", "usage": usage})
+            with self.assertRaisesRegex(readers.InputError, "does not add up"):
+                readers.read_run_records("f", [bad], "1h")
+
     def test_bill_from_the_anthropic_cost_report_via_the_vendored_reader(self):
         with tempfile.TemporaryDirectory() as d:
             report = {"data": [{"starting_at": "2026-11-10T00:00:00Z", "results": [{"amount": "42000", "currency": "USD"}]}, {"starting_at": "2026-12-03T00:00:00Z", "results": [{"amount": "999", "currency": "USD"}]}]}
@@ -935,7 +957,7 @@ class Visual(unittest.TestCase):
         self.assertEqual(meta, "Cost budget check")
         public, fold = self.page.split("For your engineers", 1)
         self.assertNotIn("cost-budget-check", svgkit.page_text(public).lower())
-        self.assertIn("cost-budget-check 0.6.0", fold)
+        self.assertIn("cost-budget-check 0.7.0", fold)
 
     def test_models_are_named_by_price(self):
         self.assertEqual(page.model_names(self.result), {"vendor-a/xl": "the large model", "vendor-a/large": "the standard model"})
@@ -1065,7 +1087,7 @@ class House(unittest.TestCase):
     def test_versions_agree(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         skill = re.search(r'version: "([^"]+)"', (SKILL / "SKILL.md").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({plugin, skill, check.VERSION}, {"0.6.0"})
+        self.assertEqual({plugin, skill, check.VERSION}, {"0.7.0"})
 
     def test_fixture_prices_are_marked_illustrative(self):
         data = json.loads((ACME / "pricing.json").read_text(encoding="utf-8"))
