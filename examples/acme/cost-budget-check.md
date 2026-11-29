@@ -20,14 +20,21 @@ Review the Quote drafting work sent to the large model ($0.96 of the $1.89 over 
 | Quote drafting | AI price per unit | $0.00000300 | $0.00000328 | +9.3% | $0.00000252 | +30.2% | over budget |
 | Quote drafting | Cost per task | $0.0270 | $0.0338 | +25.0% | $0.0211 | +59.6% | over budget |
 
+## What moved cost per task
+
+- Cost per task moved +$0.0126: +$0.0048 from AI usage per task, +$0.0078 from AI price per unit.
+- Model change: the large model ran from 2026-11-08, not in the period before.
+
+The two parts add up to the change in cost per task. Usage is priced at the old price, so a change of model shows in the price part, with the model named.
+
 ## Where the money went
 
 **Largest part:** Quote drafting on the large model, $0.96 over budget.
 
-| Project | Model | Share of AI usage | AI price per unit | Spent | Over budget |
-|---|---|---|---|---|---|
-| Quote drafting | the large model | 10.0% | $0.00000596 | $1.72 | $0.96 |
-| Quote drafting | the standard model | 90.0% | $0.00000298 | $7.73 | $0.93 |
+| Project | Model | Ran | Share of AI usage | AI price per unit | Spent | Over budget |
+|---|---|---|---|---|---|---|
+| Quote drafting | the large model | 2026-11-08 to 2026-11-14 | 10.0% | $0.00000596 | $1.72 | $0.96 |
+| Quote drafting | the standard model | 2026-11-01 to 2026-11-14 | 90.0% | $0.00000298 | $7.73 | $0.93 |
 
 Cost over budget is split by model as each model's cost minus its share of the budget by usage, so the parts add up. It shows where the money went, not why.
 

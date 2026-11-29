@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0, 2026-11-29
+
+- What moved cost per task: with `--prior-window` and tasks counted in both windows, the change in cost per task splits into two parts that add up exactly: AI usage per task at the old price, and AI price per unit at the new usage. Each part has a ledger row (`<feature>.change.usage`, `.change.price`, `.change.total`). The page shows it as "What moved it" under each project's lines; the Markdown twin as "What moved cost per task".
+- Model change on its own line: a model that ran in one window and not the other is named with the day it started (the Acme sample: the large model from 2026-11-08). Every model row prints the dates it ran.
+- `--harness FEATURE=LABEL` and `--prior-harness FEATURE=LABEL` name the agent harness that made the calls; a change prints as its own line. `--prior-harness` needs `--prior-window`.
+- Why: an operator's account (Uber Engineering, 27 Aug 2026) holds the model fixed to read a cost change and shows one model costing $2.22 or $0.94 per review on two harnesses. A blended price per token hides both.
+- 7 tests. The sample regenerates byte for byte.
+
 ## 0.3.5, 2026-11-27
 
 - 12px floor: every label on the page (the header, the next step, who decides and who owns it, status lines, section labels, the figures table, owner names and due dates) renders at 12px or more. The page raises any smaller size in the vendored template and svgkit to 12px as it inlines them (was 11px), 11.5px text included; the vendored files are unchanged. A test checks no font size under 12px in the page CSS.

@@ -61,7 +61,7 @@ import pricing as pricing_mod  # noqa: E402
 import readers  # noqa: E402
 
 TOOL = "cost-budget-check"
-VERSION = "0.3.5"
+VERSION = "0.4.0"
 WITHIN = "within budget"
 OVER = "over budget"
 RECONCILE_TOLERANCE = 0.02
@@ -230,6 +230,7 @@ def prior_lines(f: Json, recs: list[readers.Record], tasks: int | None, task_sou
         values["cost_per_task"] = (cost / tasks, fmt_task_cost, "priced cost / tasks")
     elif "tokens_per_task" in f["checks"]:
         f["gaps"].append(f"no task count for the prior window {window}, so only price per token has a change.")
+    f["prior_raw"] = {"tokens_per_task": total / tasks if tasks else None, "price_per_token": cost / total, "models": sorted({r.model for r in recs})}
     for key, (value, show, formula) in values.items():
         c = f["checks"].get(key)
         if not c:
@@ -239,6 +240,44 @@ def prior_lines(f: Json, recs: list[readers.Record], tasks: int | None, task_sou
         c["prior_display"] = ledger.add(f"{name}.prior.{key}", f"{name} {key.replace('_', ' ')}, prior window", value, show(value), formula + f", {window}", sources)
         c["change"] = c["actual"] / value - 1
         c["change_display"] = ledger.add(f"{name}.{key}.change", f"{name} {key.replace('_', ' ')} since the prior window", c["change"], fmt_pct(c["change"]), "this window / prior window - 1", sources)
+
+
+def change_split(f: Json, ledger: Ledger, sources: list[str], window: str, harness: str | None, prior_harness: str | None) -> None:
+    """What moved cost per task since the prior window, as two parts that add up with nothing left over:
+    AI usage per task at the old price, (T1 - T0) x P0, and AI price per unit at the new usage, T1 x (P1 - P0).
+    A model that ran in one window and not the other, and a change of harness, are named beside the price part,
+    since either moves the price per token."""
+    if harness:
+        f["harness"] = harness
+    p = f.get("prior_raw")
+    if not p:
+        return
+    name = f["feature"]
+    added = [m for m in f["models"] if m["model"] not in p["models"]]
+    now = {m["model"] for m in f["models"]}
+    split: Json = {
+        "models_added": [{"model": m["model"], "first": m["first"]} for m in added],
+        "models_dropped": [m for m in p["models"] if m not in now],
+    }
+    if harness or prior_harness:
+        split["harness"] = {"now": harness, "prior": prior_harness, "changed": harness != prior_harness}
+    c = f["checks"].get("cost_per_task")
+    if c and c.get("prior") is not None and p["tokens_per_task"]:
+        t0, p0 = p["tokens_per_task"], p["price_per_token"]
+        t1, p1 = f["checks"]["tokens_per_task"]["actual"], f["checks"]["price_per_token"]["actual"]
+        usage, price = (t1 - t0) * p0, t1 * (p1 - p0)
+        split["usage"] = usage
+        usage_formula = "(tokens per task - prior tokens per task) x prior price per token, " + window
+        split["usage_display"] = ledger.add(f"{name}.change.usage", f"{name} change in cost per task from AI usage per task", usage, fmt_signed_task_cost(usage), usage_formula, sources)
+        split["price"] = price
+        price_formula = "tokens per task x (price per token - prior price per token), " + window
+        split["price_display"] = ledger.add(f"{name}.change.price", f"{name} change in cost per task from AI price per unit", price, fmt_signed_task_cost(price), price_formula, sources)
+        split["total_display"] = ledger.add(f"{name}.change.total", f"{name} change in cost per task", usage + price, fmt_signed_task_cost(usage + price), "cost per task - prior cost per task (the two parts add up)", sources)
+    f["change_split"] = split
+
+
+def fmt_signed_task_cost(v: float) -> str:
+    return ("+" if v > 0 else "-" if v < 0 else "") + fmt_task_cost(abs(v))
 
 
 def write_pricing_template(path: Path, records: list[readers.Record]) -> int:
@@ -278,6 +317,10 @@ def run(args: argparse.Namespace) -> Json:
     if unpriced:
         raise pricing_mod.PricingError(f"{table.file} has no price for {', '.join(unpriced)}. Add a row for each; there is no default rate.")
     task_csv = readers.read_tasks(Path(args.tasks), pairs(args.feature_map, "--feature-map")) if args.tasks else {}
+    harness = pairs(args.harness, "--harness")
+    prior_harness = pairs(args.prior_harness, "--prior-harness")
+    if prior_harness and not args.prior_window:
+        raise readers.InputError("--prior-harness needs --prior-window too.")
 
     ledger = Ledger()
     by_feature: dict[str, list[readers.Record]] = defaultdict(list)
@@ -386,9 +429,12 @@ def run(args: argparse.Namespace) -> Json:
             mcost = math.fsum(table.rate_for(model).cost(r.tokens) for r in mrecs)
             mdrift = mcost - (mtok / total) * budget_total if total else 0.0
             mid = f"{name}.{model}"
+            days = sorted(r.date for r in mrecs if r.date)
             f["models"].append(
                 {
                     "model": model,
+                    "first": days[0].isoformat() if days else None,
+                    "last": days[-1].isoformat() if days else None,
                     "tokens": mtok,
                     "tokens_display": ledger.add(f"{mid}.tokens", f"{name} tokens on {model}", mtok, fmt_tokens(mtok), "sum of all token types", files),
                     "share": mtok / total if total else 0.0,
@@ -409,6 +455,9 @@ def run(args: argparse.Namespace) -> Json:
             if pgap:
                 f["gaps"].append(pgap.replace("tasks are not counted", "prior tasks are not counted"))
             prior_lines(f, precs, ptasks, psource, table, ledger, args.prior_window, pricing_src)
+            change_split(f, ledger, src, args.prior_window, harness.get(name), prior_harness.get(name))
+        elif name in harness:
+            f["harness"] = harness[name]
         stated = [r.stated_cost for r in recs]
         if all(s is not None for s in stated):
             gap = math.fsum(stated) - cost
@@ -511,16 +560,23 @@ def render(result: Json) -> str:
         if not f["checks"]:
             out.append(f"| {page.name(f)} | none checked | | | |" + (" | |" if since else "") + " |")
     out.append("")
+    moved = [f for f in result["features"] if f.get("change_split")]
+    if moved:
+        out += ["## What moved cost per task", ""]
+        for f in moved:
+            for text in page.change_lines(result, f):
+                out.append(f"- {page.cap(text)}")
+        out += ["", "The two parts add up to the change in cost per task. Usage is priced at the old price, so a change of model shows in the price part, with the model named.", ""]
     out += ["## Where the money went", ""]
     if result["drivers"]:
         top = result["drivers"][0]
         out.append(f"**Largest part:** {page.name_of(result, top['feature'])} on {models.get(top['model'], top['model'])}, {top['drift_display']} over budget.")
         out.append("")
-        out.append("| Project | Model | Share of AI usage | AI price per unit | Spent | Over budget |")
-        out.append("|---|---|---|---|---|---|")
+        out.append("| Project | Model | Ran | Share of AI usage | AI price per unit | Spent | Over budget |")
+        out.append("|---|---|---|---|---|---|---|")
         for f in result["features"]:
             for m in sorted(f.get("models", []), key=lambda m: -m["drift"]):
-                out.append(f"| {page.name(f)} | {models.get(m['model'], m['model'])} | {m['share_display']} | {m['price_per_token_display']} | {m['cost_display']} | {m['drift_display']} |")
+                out.append(f"| {page.name(f)} | {models.get(m['model'], m['model'])} | {page.ran(m)} | {m['share_display']} | {m['price_per_token_display']} | {m['cost_display']} | {m['drift_display']} |")
         out.append("")
         out.append("Cost over budget is split by model as each model's cost minus its share of the budget by usage, so the parts add up. It shows where the money went, not why.")
     else:
@@ -603,6 +659,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--finance", help="finance.csv from the Leader Report's from_ai_spend.py, to reconcile against the bill")
     ap.add_argument("--finance-period", help="the finance.csv period label to use, when it holds several")
     ap.add_argument("--feature-map", action="append", default=[], help="RAW=FEATURE, to rename a key, workspace or tag (repeat)")
+    ap.add_argument("--harness", action="append", default=[], help="FEATURE=LABEL, what ran the model calls this window (an agent harness and version), named beside the price change")
+    ap.add_argument("--prior-harness", action="append", default=[], help="FEATURE=LABEL, the harness in the prior window; a change is named as its own line")
     ap.add_argument("--window", help="YYYY-MM-DD..YYYY-MM-DD; usage outside it is dropped")
     ap.add_argument("--as-of", help="YYYY-MM-DD; defaults to today")
     ap.add_argument("--tolerance", type=float, default=0.0, help="share over budget the --fail-on gate lets through (default 0); the line still reads over budget")

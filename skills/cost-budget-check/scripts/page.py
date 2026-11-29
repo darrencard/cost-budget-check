@@ -364,11 +364,47 @@ def lines_list(result: Json) -> str:
                 continue
             since = f" The period before: {e(c['prior_display'])} ({e(c['change_display'])} since)." if c.get("prior_display") else ""
             rows.append(f"<div><dt>{LABEL[key]}<br>{status(c['status'])}</dt><dd><b>{e(c['actual_display'])}</b> against a budget of {e(c['budget_display'])}, {e(c['over_display'])}.<small>{DEFINITION[key]}{since}</small></dd></div>")
+        if f.get("change_split"):
+            moved = change_lines({**result, "features": [f]}, f)
+            if moved:
+                lines = "<br>".join(e(cap(x)) for x in moved)
+                rows.append(f"<div><dt>What moved it</dt><dd>{lines}<small>{SPLIT_NOTE}</small></dd></div>")
         if not rows:
             rows.append(f"<div><dt>Not checked</dt><dd>{e(plain('; '.join(f['gaps'])))}</dd></div>")
         head = f"<h3>{e(name(f))}</h3>" if many else ""
         out.append(f'{head}<dl class="figs">{"".join(rows)}</dl>')
     return "".join(out)
+
+
+SPLIT_NOTE = "The two parts add up to the change in cost per task. Usage is priced at the old price, so a change of model shows in the price part, with the model named."
+
+
+def ran(m: Json) -> str:
+    """When a model ran in the window, from the usage dates."""
+    if not m.get("first"):
+        return "dates not in the usage"
+    return m["first"] if m["first"] == m["last"] else f"{m['first']} to {m['last']}"
+
+
+def change_lines(result: Json, f: Json) -> list[str]:
+    """The change in cost per task since the period before, in two parts, then any model or harness change as its own line."""
+    s = f["change_split"]
+    models = model_names(result)
+    who = f"{name(f)}: " if len(result["features"]) > 1 else ""
+    out = []
+    if "usage_display" in s:
+        out.append(f"{who}cost per task moved {s['total_display']}: {s['usage_display']} from AI usage per task, {s['price_display']} from AI price per unit.")
+    for m in s["models_added"]:
+        when = f" from {m['first']}" if m["first"] else ""
+        out.append(f"{who}model change: {models.get(m['model'], m['model'])} ran{when}, not in the period before.")
+    for m in s["models_dropped"]:
+        out.append(f"{who}model change: {models.get(m, m)} ran in the period before, not in this one.")
+    h = s.get("harness")
+    if h and h["changed"]:
+        out.append(f"{who}harness change: {h['prior'] or 'not given'} in the period before, {h['now'] or 'not given'} now.")
+    elif h and h["now"]:
+        out.append(f"{who}harness: {h['now']}, the same as the period before.")
+    return out
 
 
 def money_list(result: Json) -> str:
@@ -377,7 +413,7 @@ def money_list(result: Json) -> str:
     for f in result["features"]:
         for m in sorted(f.get("models", []), key=lambda m: -m["drift"]):
             who = cap(models.get(m["model"], m["model"])) + (f" on {name(f)}" if len(result["features"]) > 1 else "")
-            rows.append(f"<div><dt>{e(who)}</dt><dd><b>{e(m['drift_display'])}</b> over budget. {e(m['share_display'])} of the AI usage, {e(m['cost_display'])} spent, {e(m['price_per_token_display'])} a unit.</dd></div>")
+            rows.append(f"<div><dt>{e(who)}</dt><dd><b>{e(m['drift_display'])}</b> over budget. {e(m['share_display'])} of the AI usage, {e(m['cost_display'])} spent, {e(m['price_per_token_display'])} a unit. Ran {e(ran(m))}.</dd></div>")
         if f.get("cost_display"):
             tasks = f" over {e(f['tasks_display'])} tasks" if f.get("tasks_display") else ""
             rows.append(f"<div><dt>{e(name(f))} in all</dt><dd><b>{e(f['cost_display'])}</b> spent{tasks}; {e(f.get('drift_display', ''))} over budget.</dd></div>")

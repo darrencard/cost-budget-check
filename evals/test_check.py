@@ -677,6 +677,76 @@ class Sample(unittest.TestCase):
         self.assertTrue(page_html[page_html.rindex(":focus-visible") :].startswith(":focus-visible{outline-color:var(--t1)}"))
 
 
+class ChangeSplit(unittest.TestCase):
+    """0.4.0: the change in cost per task in two parts that add up, with a model or harness change on its own line."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        args = sample_command()
+        args[args.index("--out") + 1] = cls.tmp.name
+        i = args.index("--landing")
+        del args[i : i + 2]
+        args += ["--harness", "quote-drafting=Agent SDK 2.1", "--prior-harness", "quote-drafting=Agent SDK 2.0"]
+        import os
+
+        here = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            code, _, err = run_quiet(args)
+        finally:
+            os.chdir(here)
+        if code != 0:
+            raise AssertionError(err)
+        cls.result = json.loads((Path(cls.tmp.name) / "cost-budget-check.json").read_text(encoding="utf-8"))
+        cls.f = cls.result["features"][0]
+        cls.report = (Path(cls.tmp.name) / "cost-budget-check.md").read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_the_two_parts_add_up_to_the_change(self):
+        s, c = self.f["change_split"], self.f["checks"]["cost_per_task"]
+        self.assertAlmostEqual(s["usage"] + s["price"], c["actual"] - c["prior"], places=12)
+        self.assertGreater(s["usage"], 0)
+        self.assertGreater(s["price"], 0)
+
+    def test_usage_is_priced_at_the_old_price(self):
+        s, t, p = self.f["change_split"], self.f["checks"]["tokens_per_task"], self.f["checks"]["price_per_token"]
+        self.assertAlmostEqual(s["usage"], (t["actual"] - t["prior"]) * p["prior"], places=12)
+
+    def test_the_new_model_is_named_with_its_first_day(self):
+        self.assertEqual(self.f["change_split"]["models_added"], [{"model": "vendor-a/xl", "first": "2026-11-08"}])
+        self.assertIn("Model change: the large model ran from 2026-11-08, not in the period before.", self.report)
+
+    def test_each_model_prints_when_it_ran(self):
+        ran = {m["model"]: (m["first"], m["last"]) for m in self.f["models"]}
+        self.assertEqual(ran["vendor-a/xl"][0], "2026-11-08")
+        self.assertEqual(ran["vendor-a/large"], ("2026-11-01", "2026-11-14"))
+
+    def test_a_harness_change_is_its_own_line(self):
+        self.assertIn("Harness change: Agent SDK 2.0 in the period before, Agent SDK 2.1 now.", self.report)
+
+    def test_every_split_figure_has_a_ledger_row(self):
+        ids = {r["id"] for r in self.result["ledger"]}
+        self.assertLessEqual({"quote-drafting.change.usage", "quote-drafting.change.price", "quote-drafting.change.total"}, ids)
+
+    def test_prior_harness_needs_a_prior_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = acme_args(d)
+            if "--prior-window" in args:
+                args = _drop_prior(args)
+            code, _, err = run_quiet([*args, "--prior-harness", "visit-notes=x"])
+        self.assertEqual(code, 1)
+        self.assertIn("--prior-harness needs --prior-window", err)
+
+
+def _drop_prior(args: list[str]) -> list[str]:
+    i = args.index("--prior-window")
+    return args[:i] + args[i + 2 :]
+
+
 class Visual(unittest.TestCase):
     """The page in the Landing Loop's one visual family: drawn with svgkit, every drawn figure printed, plain words."""
 
@@ -807,7 +877,7 @@ class Visual(unittest.TestCase):
         self.assertEqual(meta, "Cost budget check")
         public, fold = self.page.split("For your engineers", 1)
         self.assertNotIn("cost-budget-check", svgkit.page_text(public).lower())
-        self.assertIn("cost-budget-check 0.3.5", fold)
+        self.assertIn("cost-budget-check 0.4.0", fold)
 
     def test_models_are_named_by_price(self):
         self.assertEqual(page.model_names(self.result), {"vendor-a/xl": "the large model", "vendor-a/large": "the standard model"})
@@ -937,7 +1007,7 @@ class House(unittest.TestCase):
     def test_versions_agree(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         skill = re.search(r'version: "([^"]+)"', (SKILL / "SKILL.md").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({plugin, skill, check.VERSION}, {"0.3.5"})
+        self.assertEqual({plugin, skill, check.VERSION}, {"0.4.0"})
 
     def test_fixture_prices_are_marked_illustrative(self):
         data = json.loads((ACME / "pricing.json").read_text(encoding="utf-8"))

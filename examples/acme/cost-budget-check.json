@@ -1,6 +1,6 @@
 {
   "tool": "cost-budget-check",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "as_of": "2026-11-15",
   "window": "2026-11-01..2026-11-14",
   "prior_window": "2026-10-18..2026-10-31",
@@ -70,6 +70,8 @@
       "models": [
         {
           "model": "vendor-a/large",
+          "first": "2026-11-01",
+          "last": "2026-11-14",
           "tokens": 2595600,
           "tokens_display": "2,595,600",
           "share": 0.9,
@@ -84,6 +86,8 @@
         },
         {
           "model": "vendor-a/xl",
+          "first": "2026-11-08",
+          "last": "2026-11-14",
           "tokens": 288400,
           "tokens_display": "288,400",
           "share": 0.1,
@@ -113,7 +117,28 @@
       "drift": 1.8925200000000002,
       "drift_basis": "priced cost - tasks x budgeted cost per task",
       "drift_display": "$1.89",
-      "status": "over budget"
+      "status": "over budget",
+      "prior_raw": {
+        "tokens_per_task": 8400.0,
+        "price_per_token": 2.5178571428571425e-06,
+        "models": [
+          "vendor-a/large"
+        ]
+      },
+      "change_split": {
+        "models_added": [
+          {
+            "model": "vendor-a/xl",
+            "first": "2026-11-08"
+          }
+        ],
+        "models_dropped": [],
+        "usage": 0.004783928571428571,
+        "usage_display": "+$0.0048",
+        "price": 0.007825071428571431,
+        "price_display": "+$0.0078",
+        "total_display": "+$0.0126"
+      }
     }
   ],
   "unbriefed": [],
@@ -485,6 +510,39 @@
       "formula": "this window / prior window - 1",
       "sources": [
         "distinct task ids in gateway.jsonl",
+        "gateway.jsonl",
+        "pricing.json (Illustrative prices for the Acme sample. Not any provider's list price., retrieved 2026-10-15)"
+      ]
+    },
+    {
+      "id": "quote-drafting.change.usage",
+      "label": "quote-drafting change in cost per task from AI usage per task",
+      "value": 0.004783928571428571,
+      "display": "+$0.0048",
+      "formula": "(tokens per task - prior tokens per task) x prior price per token, 2026-10-18..2026-10-31",
+      "sources": [
+        "gateway.jsonl",
+        "pricing.json (Illustrative prices for the Acme sample. Not any provider's list price., retrieved 2026-10-15)"
+      ]
+    },
+    {
+      "id": "quote-drafting.change.price",
+      "label": "quote-drafting change in cost per task from AI price per unit",
+      "value": 0.007825071428571431,
+      "display": "+$0.0078",
+      "formula": "tokens per task x (price per token - prior price per token), 2026-10-18..2026-10-31",
+      "sources": [
+        "gateway.jsonl",
+        "pricing.json (Illustrative prices for the Acme sample. Not any provider's list price., retrieved 2026-10-15)"
+      ]
+    },
+    {
+      "id": "quote-drafting.change.total",
+      "label": "quote-drafting change in cost per task",
+      "value": 0.012609000000000002,
+      "display": "+$0.0126",
+      "formula": "cost per task - prior cost per task (the two parts add up)",
+      "sources": [
         "gateway.jsonl",
         "pricing.json (Illustrative prices for the Acme sample. Not any provider's list price., retrieved 2026-10-15)"
       ]
