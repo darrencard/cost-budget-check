@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1, 2026-11-29
 
 - Models are named by list price (output rate, then input rate, from the pricing table), not by price per unit. Caching pulls price per unit down, so Dacard's build check called a lightly used Sonnet 4.5 "the large model" over a heavily cached Opus 5.5. `cost_check.json` gains `list_rate` per model; a result without it falls back to price per unit.
 - A project title that starts with "The" no longer prints "Review the The build system work".
