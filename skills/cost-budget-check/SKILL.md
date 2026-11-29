@@ -4,7 +4,7 @@ description: Checks an AI feature's model spend against the cost budget in its l
 license: MIT. See LICENSE in the repository root.
 metadata:
   author: Dacard
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Cost budget check
@@ -44,7 +44,7 @@ Ask in one batch, and only for what you cannot find:
    - **Agent run records.** Files with a `model` and a `usage` block per task, as `claude -p --output-format json` writes them: `--run-records FEATURE=GLOB`. Claude Code writes the one-hour cache, so add `--run-records-cache-ttl 1h` for its records.
    - **Fallback:** a provider usage CSV (`--usage-csv`) or gateway logs in JSON Lines (`--gateway-log`).
 3. **How the export names each feature.** If the CSV's key or workspace names differ from the feature names, map them with `--feature-map RAW=FEATURE`.
-4. **Tasks.** Either a task id on each gateway request, or a CSV with `feature,tasks,source`, where source says what was counted as a task and where. Add `start,end` columns to give a count per window, so one file holds this month and last. Add `succeeded` (tasks that passed the feature's own eval or outcome test) for cost per successful task.
+4. **Tasks.** Either a task id on each gateway request, or a CSV with `feature,tasks,source`, where source says what was counted as a task and where. Add `start,end` columns to give a count per window, so one file holds this month and last. Add `succeeded` (tasks that passed the feature's own eval or outcome test) for cost per successful task. Add `review_minutes` (the minutes people spent reviewing and correcting those tasks, from a time log or the reviewers' own record) for human review time per task. Never estimate it; leave the column out if nobody recorded it.
 5. **Prices.** A pricing table JSON with its own `source` and `retrieved` date, and all four token types priced per million tokens. Run `python3 scripts/check.py --usage-csv usage.csv --write-pricing-template pricing.json` to list every model in the usage with blank prices. The user fills them from the provider's pricing page or the contract. Never fill a price from memory; a blank price is refused.
 6. **The window, the prior window and the as-of date.** Default to last calendar month against the month before.
 7. **Optional, the bill.** Live: each page of the Anthropic cost report (`GET /v1/organizations/cost_report`) with `--anthropic-cost`, or the OpenAI organization costs with `--openai-costs`, read by the Leader Report's own `from_ai_spend.py` (vendored). Or `run/ai_spend/finance.csv`, which that script writes, with `--finance`.
@@ -78,6 +78,7 @@ It writes `run/cost_check.html` (one self-contained page in the Leader Report's 
 - **Cache reads** are priced at their own rate. OpenAI-style exports, which count cached tokens inside input tokens, have them subtracted first, so no token is priced twice. The rule used is printed per file.
 - **Since then:** with `--prior-window`, each line also shows its value in the period before and the change. Status is always against the budget, never against the prior window.
 - **What moved cost per task:** with `--prior-window` and a task count in both windows, the change in cost per task is split into two parts that add up with nothing left over: AI usage per task, priced at the old price ((tokens per task now - before) x price per token before), and AI price per unit, at today's usage (tokens per task now x (price per token now - before)). A model that ran in one window and not the other is named on its own line with the day it started, and each model shows the dates it ran, so a model change partway through a project is never hidden in an average. Pass `--harness FEATURE=LABEL` and `--prior-harness FEATURE=LABEL` (the agent harness and version that made the calls) and a harness change prints as its own line too: the same model can cost very differently in a different harness.
+- **Human review time:** with `review_minutes` in the tasks file, the check prints review time per task (and per task that worked) beside cost per task, and the period before when the file has it. It is shown, not marked: it has no budget line, is never converted to money, and never changes a line's status. A cheaper model that needs more review moves work onto people; this is where that shows.
 - **Spend with no brief** is listed with its priced cost and no status.
 - **The bill:** billed spend minus priced usage is shown as spend not in the usage given. A gap over 2% is a warning.
 - **A pricing table over 90 days old** at the as-of date is a warning.

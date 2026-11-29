@@ -379,6 +379,17 @@ def lines_list(result: Json) -> str:
 SPLIT_NOTE = "The two parts add up to the change in cost per task. Usage is priced at the old price, so a change of model shows in the price part, with the model named."
 
 
+def review_text(f: Json) -> str:
+    """Human review time per task, beside cost per task. Shown, never priced and never marked."""
+    cpt = f["checks"].get("cost_per_task", {}).get("actual_display")
+    text = f"{f['review_minutes_per_task_display']} per task" + (f", beside {cpt} of AI cost" if cpt else "")
+    if f.get("review_minutes_per_success_display"):
+        text += f"; {f['review_minutes_per_success_display']} per task that worked"
+    if f.get("review_minutes_per_task_prior_display"):
+        text += f". The period before: {f['review_minutes_per_task_prior_display']} per task"
+    return text + ". As recorded in the tasks file; not converted to money and not part of the budget."
+
+
 def ran(m: Json) -> str:
     """When a model ran in the window, from the usage dates."""
     if not m.get("first"):
@@ -417,6 +428,8 @@ def money_list(result: Json) -> str:
         if f.get("cost_display"):
             tasks = f" over {e(f['tasks_display'])} tasks" if f.get("tasks_display") else ""
             rows.append(f"<div><dt>{e(name(f))} in all</dt><dd><b>{e(f['cost_display'])}</b> spent{tasks}; {e(f.get('drift_display', ''))} over budget.</dd></div>")
+        if f.get("review_minutes_per_task_display"):
+            rows.append(f"<div><dt>Human review</dt><dd>{e(review_text(f))}</dd></div>")
         if f.get("cost_per_success_display"):
             rows.append(
                 f"<div><dt>Per task that worked</dt><dd>{e(f['success_rate_display'])} of tasks succeeded, so each one that worked cost "

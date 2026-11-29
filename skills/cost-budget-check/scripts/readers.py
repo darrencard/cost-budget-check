@@ -373,16 +373,18 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
     return out
 
 
-def read_tasks(path: Path, feature_map: dict[str, str]) -> dict[tuple[str, str], tuple[int, str, int | None]]:
+def read_tasks(path: Path, feature_map: dict[str, str]) -> dict[tuple[str, str], tuple[int, str, int | None, float | None]]:
     """{(feature, window): (tasks, what was counted, tasks that succeeded)} from a CSV with feature, tasks and source.
 
     Optional start and end columns (YYYY-MM-DD) say which window a count covers, so one file can hold
     this window and the prior one. A row without them has window "" and is taken to cover the window
     being checked. An optional succeeded column (tasks that met the feature's own success test, from
-    its evals or outcomes) gives cost per successful task.
+    its evals or outcomes) gives cost per successful task. An optional review_minutes column (the minutes
+    people spent reviewing and correcting those tasks, as recorded, never estimated) gives human review
+    time per task, printed beside cost per task and never converted to money.
     """
     rows = list(csv.DictReader(text_of(path).splitlines()))
-    out: dict[tuple[str, str], tuple[int, str, int | None]] = {}
+    out: dict[tuple[str, str], tuple[int, str, int | None, float | None]] = {}
     for i, row in enumerate(rows, 2):
         where = f"{path.name} line {i}"
         lower = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
@@ -395,6 +397,14 @@ def read_tasks(path: Path, feature_map: dict[str, str]) -> dict[tuple[str, str],
         succeeded = whole(lower["succeeded"], "succeeded", where) if lower.get("succeeded") else None
         if succeeded is not None and succeeded > tasks:
             raise InputError(f"{where}: succeeded ({succeeded}) is more than tasks ({tasks}).")
+        review = None
+        if lower.get("review_minutes"):
+            try:
+                review = float(lower["review_minutes"].replace(",", ""))
+            except ValueError:
+                raise InputError(f"{where}: review_minutes must be a number of minutes, not {lower['review_minutes']!r}.") from None
+            if review < 0:
+                raise InputError(f"{where}: review_minutes is negative.")
         start, end = lower.get("start", ""), lower.get("end", "")
         if bool(start) != bool(end) or (start and (day(start) is None or day(end) is None)):
             raise InputError(f"{where}: start and end must both be YYYY-MM-DD, or both be empty.")
@@ -402,7 +412,7 @@ def read_tasks(path: Path, feature_map: dict[str, str]) -> dict[tuple[str, str],
         name = feature_map.get(name, name)
         if (name, window) in out:
             raise InputError(f"{where}: {name} is counted twice{' for ' + window if window else ''}. Keep one row per feature and window.")
-        out[(name, window)] = (tasks, f"{source} ({path.name}{', ' + window if window else ''})", succeeded)
+        out[(name, window)] = (tasks, f"{source} ({path.name}{', ' + window if window else ''})", succeeded, review)
     return out
 
 

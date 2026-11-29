@@ -131,10 +131,10 @@ def main() -> None:
         w.writerows(rows)
     with (OUT / "tasks.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["feature", "tasks", "succeeded", "start", "end", "source"])
-        source = "follow-up messages sent, from the quote events table; succeeded passed the follow-up eval"
-        w.writerow(["quote-follow-up", 90000, 86400, "2026-11-01", "2026-11-30", source])
-        w.writerow(["quote-follow-up", 93000, 89280, "2026-10-01", "2026-10-31", source])
+        w.writerow(["feature", "tasks", "succeeded", "review_minutes", "start", "end", "source"])
+        source = "follow-up messages sent, from the quote events table; succeeded passed the follow-up eval; review_minutes from the support team's time log"
+        w.writerow(["quote-follow-up", 90000, 86400, 5400, "2026-11-01", "2026-11-30", source])
+        w.writerow(["quote-follow-up", 93000, 89280, 3720, "2026-10-01", "2026-10-31", source])
     with (OUT / "finance.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["line", "period", "plan", "actual"])

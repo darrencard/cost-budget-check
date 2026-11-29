@@ -747,6 +747,50 @@ def _drop_prior(args: list[str]) -> list[str]:
     return args[:i] + args[i + 2 :]
 
 
+class ReviewTime(unittest.TestCase):
+    """0.5.0: human review time per task, from the tasks file, beside cost per task, never priced."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        code, _, err = run_quiet(["--demo", "--out", cls.tmp.name])
+        if code != 0:
+            raise AssertionError(err)
+        cls.result = load_result(cls.tmp.name)
+        cls.f = {f["feature"]: f for f in cls.result["features"]}["quote-follow-up"]
+        cls.report = (Path(cls.tmp.name) / "cost_check.md").read_text(encoding="utf-8")
+        cls.html = (Path(cls.tmp.name) / "cost_check.html").read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_minutes_per_task_are_recorded_minutes_over_tasks(self):
+        self.assertAlmostEqual(self.f["review_minutes_per_task"], 5400 / 90000)
+        self.assertEqual(self.f["review_minutes_per_task_display"], "3.6 seconds")
+        self.assertEqual(self.f["review_minutes_per_success_display"], "3.8 seconds")
+        self.assertEqual(self.f["review_minutes_per_task_prior_display"], "2.4 seconds")
+
+    def test_printed_beside_cost_per_task_and_never_as_money(self):
+        line = next(x for x in self.report.splitlines() if "human review" in x)
+        self.assertIn("beside $0.0040 of AI cost", line)
+        self.assertIn("not converted to money", line)
+        self.assertNotIn("review", json.dumps(self.f["checks"]))
+        self.assertIn("Human review", self.html)
+
+    def test_no_review_column_prints_nothing(self):
+        visit = {f["feature"]: f for f in self.result["features"]}["visit-notes"]
+        self.assertNotIn("review_minutes_per_task", visit)
+
+    def test_a_bad_review_value_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "tasks.csv"
+            p.write_text("feature,tasks,review_minutes,source\nx,10,lots,counted\n", encoding="utf-8")
+            with self.assertRaises(readers.InputError) as cm:
+                readers.read_tasks(p, {})
+            self.assertIn("review_minutes must be a number", str(cm.exception))
+
+
 class Visual(unittest.TestCase):
     """The page in the Landing Loop's one visual family: drawn with svgkit, every drawn figure printed, plain words."""
 
@@ -877,7 +921,7 @@ class Visual(unittest.TestCase):
         self.assertEqual(meta, "Cost budget check")
         public, fold = self.page.split("For your engineers", 1)
         self.assertNotIn("cost-budget-check", svgkit.page_text(public).lower())
-        self.assertIn("cost-budget-check 0.4.0", fold)
+        self.assertIn("cost-budget-check 0.5.0", fold)
 
     def test_models_are_named_by_price(self):
         self.assertEqual(page.model_names(self.result), {"vendor-a/xl": "the large model", "vendor-a/large": "the standard model"})
@@ -1007,7 +1051,7 @@ class House(unittest.TestCase):
     def test_versions_agree(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         skill = re.search(r'version: "([^"]+)"', (SKILL / "SKILL.md").read_text(encoding="utf-8")).group(1)
-        self.assertEqual({plugin, skill, check.VERSION}, {"0.4.0"})
+        self.assertEqual({plugin, skill, check.VERSION}, {"0.5.0"})
 
     def test_fixture_prices_are_marked_illustrative(self):
         data = json.loads((ACME / "pricing.json").read_text(encoding="utf-8"))

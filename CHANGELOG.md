@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0, 2026-11-29
+
+- Human review time per task: an optional `review_minutes` column in the tasks file (minutes people spent reviewing and correcting those tasks, as recorded, never estimated) prints review time per task and per task that worked, beside cost per task, with the period before. It has no budget line, is never converted to money and never changes a status. Ledger rows `<feature>.review_per_task`, `.review_per_success`, `.prior.review_per_task`.
+- Why: a cheaper configuration can move work onto reviewers (Vercel's software factory scorecard, 14 Sep 2026, illustrative example: $240 to $180 of spend, 6 to 10 hours of review for the same 12 accepted tasks).
+- The demo's tasks file carries review minutes for quote follow-up. 4 tests.
+
 ## 0.4.0, 2026-11-29
 
 - What moved cost per task: with `--prior-window` and tasks counted in both windows, the change in cost per task splits into two parts that add up exactly: AI usage per task at the old price, and AI price per unit at the new usage. Each part has a ledger row (`<feature>.change.usage`, `.change.price`, `.change.total`). The page shows it as "What moved it" under each project's lines; the Markdown twin as "What moved cost per task".

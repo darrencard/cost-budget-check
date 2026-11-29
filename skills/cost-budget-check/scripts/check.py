@@ -61,7 +61,7 @@ import pricing as pricing_mod  # noqa: E402
 import readers  # noqa: E402
 
 TOOL = "cost-budget-check"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 WITHIN = "within budget"
 OVER = "over budget"
 RECONCILE_TOLERANCE = 0.02
@@ -196,23 +196,23 @@ def guard_double_count(records: list[readers.Record]) -> None:
         raise readers.InputError(f"{', '.join(both)} appears in both a provider CSV and a gateway log. Use one source per feature so no token counts twice.")
 
 
-def task_count(task_csv: dict, name: str, window: str | None, recs: list[readers.Record]) -> tuple[int | None, str | None, str | None, int | None]:
-    """(tasks, source, gap, succeeded) for one feature in one window: a dated tasks.csv row, an undated one, then task ids."""
+def task_count(task_csv: dict, name: str, window: str | None, recs: list[readers.Record]) -> tuple[int | None, str | None, str | None, int | None, float | None]:
+    """(tasks, source, gap, succeeded, review minutes) for one feature in one window: a dated tasks.csv row, an undated one, then task ids."""
     for key in ((name, window or ""), (name, "")):
         if key in task_csv:
-            tasks, source, succeeded = task_csv[key]
-            return tasks, source, None, succeeded
+            tasks, source, succeeded, review = task_csv[key]
+            return tasks, source, None, succeeded, review
     other = sorted(w for (n, w) in task_csv if n == name and w)
     if other:
-        return None, None, f"tasks.csv counts {name} for {', '.join(other)}, not {window or 'the usage given'}, so tasks are not counted.", None
+        return None, None, f"tasks.csv counts {name} for {', '.join(other)}, not {window or 'the usage given'}, so tasks are not counted.", None, None
     ids = {r.task_id for r in recs if r.task_id}
     if ids and all(r.task_id for r in recs):
         files = sorted({r.file for r in recs})
         where = files[0] if len(files) == 1 else f"{len(files)} files ({files[0]} to {files[-1]})"
-        return len(ids), f"distinct task ids in {where}", None, None
+        return len(ids), f"distinct task ids in {where}", None, None, None
     if ids:
-        return None, None, f"{sum(1 for r in recs if not r.task_id)} of {len(recs)} requests have no task id, so tasks are not counted.", None
-    return None, None, None, None
+        return None, None, f"{sum(1 for r in recs if not r.task_id)} of {len(recs)} requests have no task id, so tasks are not counted.", None, None
+    return None, None, None, None, None
 
 
 def prior_lines(f: Json, recs: list[readers.Record], tasks: int | None, task_source: str | None, table: pricing_mod.Pricing, ledger: Ledger, window: str, pricing_src: str) -> None:
@@ -274,6 +274,13 @@ def change_split(f: Json, ledger: Ledger, sources: list[str], window: str, harne
         split["price_display"] = ledger.add(f"{name}.change.price", f"{name} change in cost per task from AI price per unit", price, fmt_signed_task_cost(price), price_formula, sources)
         split["total_display"] = ledger.add(f"{name}.change.total", f"{name} change in cost per task", usage + price, fmt_signed_task_cost(usage + price), "cost per task - prior cost per task (the two parts add up)", sources)
     f["change_split"] = split
+
+
+def fmt_minutes(v: float) -> str:
+    """Minutes of human time, shown as minutes; never converted to money."""
+    if v < 1:
+        return f"{v * 60:.1f} seconds"
+    return f"{v:.1f} minutes"
 
 
 def fmt_signed_task_cost(v: float) -> str:
@@ -364,7 +371,7 @@ def run(args: argparse.Namespace) -> Json:
             f["gaps"].append("no usage in the window. Check the feature tag, the window or the export.")
             features.append(f)
             continue
-        tasks, task_source, gap, succeeded = task_count(task_csv, name, args.window, recs)
+        tasks, task_source, gap, succeeded, review = task_count(task_csv, name, args.window, recs)
         if gap:
             f["gaps"].append(gap)
         src = files + [pricing_src]
@@ -410,6 +417,13 @@ def run(args: argparse.Namespace) -> Json:
                 f["success_rate_display"] = ledger.add(f"{name}.success_rate", f"{name} tasks that succeeded", succeeded / tasks, f"{succeeded / tasks * 100:.1f}%", "succeeded / tasks", [task_source])
                 f["cost_per_success"] = cost / succeeded
                 f["cost_per_success_display"] = ledger.add(f"{name}.cost_per_success", f"{name} cost per successful task", cost / succeeded, fmt_task_cost(cost / succeeded), "priced cost / tasks that succeeded", src + [task_source])
+            if review is not None:
+                f["review_minutes_per_task"] = review / tasks
+                f["review_minutes_per_task_display"] = ledger.add(f"{name}.review_per_task", f"{name} human review minutes per task", review / tasks, fmt_minutes(review / tasks), "review minutes / tasks, as recorded", [task_source])
+                if succeeded:
+                    f["review_minutes_per_success_display"] = ledger.add(
+                        f"{name}.review_per_success", f"{name} human review minutes per successful task", review / succeeded, fmt_minutes(review / succeeded), "review minutes / tasks that succeeded", [task_source]
+                    )
             budget_total = tasks * budget_cpt
             drift_basis = "priced cost - tasks x budgeted cost per task"
         else:
@@ -451,10 +465,14 @@ def run(args: argparse.Namespace) -> Json:
         f["status"] = OVER if any(c["status"] == OVER for c in f["checks"].values()) else WITHIN
         if prior_window:
             precs = [r for r in prior if r.feature == name]
-            ptasks, psource, pgap, _ = task_count(task_csv, name, args.prior_window, precs)
+            ptasks, psource, pgap, _, preview = task_count(task_csv, name, args.prior_window, precs)
             if pgap:
                 f["gaps"].append(pgap.replace("tasks are not counted", "prior tasks are not counted"))
             prior_lines(f, precs, ptasks, psource, table, ledger, args.prior_window, pricing_src)
+            if preview is not None and ptasks and "review_minutes_per_task" in f:
+                f["review_minutes_per_task_prior_display"] = ledger.add(
+                    f"{name}.prior.review_per_task", f"{name} human review minutes per task, prior window", preview / ptasks, fmt_minutes(preview / ptasks), "review minutes / tasks, as recorded, " + args.prior_window, [psource]
+                )
             change_split(f, ledger, src, args.prior_window, harness.get(name), prior_harness.get(name))
         elif name in harness:
             f["harness"] = harness[name]
@@ -583,6 +601,9 @@ def render(result: Json) -> str:
         out.append("No project and model is over budget.")
     out.append("")
     for f in result["features"]:
+        if f.get("review_minutes_per_task_display"):
+            out.append(f"**{page.name(f)}, human review:** {page.review_text(f)}")
+            out.append("")
         if f.get("cost_per_success_display"):
             out.append(f"**{page.name(f)}:** {f['success_rate_display']} of tasks succeeded, so each one that worked cost {f['cost_per_success_display']}. No budget line covers it; it is shown, not marked.")
             out.append("")
