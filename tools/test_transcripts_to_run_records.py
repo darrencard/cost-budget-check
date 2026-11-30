@@ -146,6 +146,40 @@ class Converter(unittest.TestCase):
         self.assertEqual(w["tokens"]["all"], 131)
         self.assertEqual(w["tokens_per_merged_pull_request"], 131)
 
+    def test_a_forked_session_does_not_count_its_parents_history_again(self):
+        parent = self.tmp / "proj" / "parent.jsonl"
+        history = [assistant("2026-11-24T08:00:00Z", "m0", out=100), pr_create("2026-11-24T09:01:00Z", "m1", "tu1"), pr_result("2026-11-24T09:02:00Z", "tu1", 1)]
+        write_jsonl(parent, history)
+        fork = self.tmp / "proj" / "fork.jsonl"
+        write_jsonl(fork, history + [assistant("2026-11-25T09:00:00Z", "m3", out=7), pr_create("2026-11-25T09:01:00Z", "m4", "tu2"), pr_result("2026-11-25T09:02:00Z", "tu2", 2)])
+        self.run_tool([fork, parent])
+        self.assertEqual(self.record("2026-11-24", 1)["model-a"]["usage"]["output_tokens"], 110)  # m0 + m1, once
+        self.assertEqual(self.record("2026-11-26", 2)["model-a"]["usage"]["output_tokens"], 17)  # only the fork's own m3 + m4
+
+    def test_records_are_written_only_for_pull_requests_inside_a_window(self):
+        s = self.tmp / "proj" / "s7.jsonl"
+        write_jsonl(s, [assistant("2026-11-24T08:00:00Z", "m0"), pr_create("2026-11-24T09:01:00Z", "m1", "tu1"), pr_result("2026-11-24T09:02:00Z", "tu1", 1)])
+        self.run_tool([s], windows=("2026-11-25..2026-11-29",))
+        self.assertFalse((self.tmp / "runs" / "2026-11-24" / "pr-1.json").exists())
+        self.run_tool([s])
+        self.assertTrue((self.tmp / "runs" / "2026-11-24" / "pr-1.json").exists())
+
+    def test_a_cache_split_that_disagrees_with_its_total_is_corrected(self):
+        # Seen in real transcripts: every count 0, but a one-hour split of 504.
+        bad = assistant("2026-11-24T08:30:00Z", "m9", inp=0, out=0, read=0, write=0)
+        bad["message"]["usage"]["cache_creation"] = {"ephemeral_1h_input_tokens": 504, "ephemeral_5m_input_tokens": 0}
+        over5 = assistant("2026-11-24T08:40:00Z", "m8", write=20)
+        over5["message"]["usage"]["cache_creation"] = {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 30}
+        s = self.tmp / "proj" / "s6.jsonl"
+        write_jsonl(s, [assistant("2026-11-24T08:00:00Z", "m0", write=20, w5=5), bad, over5, pr_create("2026-11-24T09:01:00Z", "m1", "tu1"), pr_result("2026-11-24T09:02:00Z", "tu1", 1)])
+        summary = self.run_tool([s])
+        usage = self.record("2026-11-24", 1)["model-a"]["usage"]
+        split = usage["cache_creation"]
+        self.assertEqual(split["ephemeral_1h_input_tokens"] + split["ephemeral_5m_input_tokens"], usage["cache_creation_input_tokens"])
+        # m0: 15 one-hour + 5 five-minute; m9: nothing; m8: capped at its total of 20 five-minute; pr_create m1: 20 one-hour.
+        self.assertEqual((split["ephemeral_1h_input_tokens"], split["ephemeral_5m_input_tokens"]), (35, 25))
+        self.assertEqual(summary["messages_with_cache_split_corrected"], 2)
+
     def test_the_skill_reads_what_it_writes(self):
         s = self.tmp / "proj" / "s5.jsonl"
         write_jsonl(s, [assistant("2026-11-24T08:00:00Z", "m0"), pr_create("2026-11-24T09:01:00Z", "m1", "tu1"), pr_result("2026-11-24T09:02:00Z", "tu1", 1)])

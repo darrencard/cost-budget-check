@@ -613,6 +613,14 @@ class LandingLoop(unittest.TestCase):
             rate = pricing.Rate("m", 4, 20, 0.2, 5, 8)  # per million tokens
             self.assertAlmostEqual(rate.cost(r.records[0].tokens), (10 * 4 + 100 * 20 + 1000 * 0.2 + 200 * 5 + 100 * 8) / 1e6, places=12)
 
+    def test_run_records_take_the_date_nearest_the_file(self):
+        # A weekly run folder is named for its week; each record sits in a folder named for its merge date.
+        with tempfile.TemporaryDirectory() as d:
+            usage = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+            rec = write_json(d, "2026-11-29/inputs/runs/2026-11-18/pr-185.json", {"model": "m", "usage": usage})
+            r = readers.read_run_records("f", [rec], "1h")
+            self.assertEqual(r.records[0].date, datetime.date(2026, 11, 18))
+
     def test_run_records_refuse_a_split_that_does_not_add_up(self):
         with tempfile.TemporaryDirectory() as d:
             usage = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 300, "cache_creation": {"ephemeral_5m_input_tokens": 200, "ephemeral_1h_input_tokens": 50}}

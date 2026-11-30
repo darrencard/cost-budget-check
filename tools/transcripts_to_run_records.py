@@ -43,6 +43,7 @@ class Message:
     usage: dict[str, int]
     cache_1h: int
     cache_5m: int
+    key: str = ""  # message id, for counting each message once across sessions
 
 
 @dataclass
@@ -50,10 +51,26 @@ class Session:
     path: Path
     messages: list[Message] = field(default_factory=list)
     opened: list[tuple[datetime.datetime, int]] = field(default_factory=list)  # (when, pull request number)
+    split_fixed: set[str] = field(default_factory=set)  # message ids whose cache-write split was corrected
 
 
 def when_of(text: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def split_cache_writes(total: int, cache: dict) -> tuple[int, int]:
+    """(one-hour, five-minute) cache-write tokens that add up to `total`.
+
+    The billed total, cache_creation_input_tokens, is authoritative. Some
+    transcript lines carry a split that disagrees with it (seen on 2026-09-30
+    and 2026-10-03: every count 0 but a one-hour split of 14,853 or 504),
+    and the check rejects a record whose split does not add up. The
+    five-minute part is kept up to the total and the rest counts as one-hour,
+    the dearer rate, so a correction never lowers the cost. With no split at
+    all, the whole total is one-hour, as before.
+    """
+    w5 = min(max(int(cache.get("ephemeral_5m_input_tokens") or 0), 0), total)
+    return total - w5, w5
 
 
 def read_file(path: Path, session: Session, pr_url: re.Pattern[str]) -> None:
@@ -74,14 +91,13 @@ def read_file(path: Path, session: Session, pr_url: re.Pattern[str]) -> None:
             usage, model = msg.get("usage"), msg.get("model")
             if d.get("type") == "assistant" and isinstance(usage, dict) and model and not str(model).startswith("<"):
                 cache = usage.get("cache_creation") or {}
+                totals = {k: int(usage.get(k) or 0) for k in TOKEN_KEYS}
+                cache_1h, cache_5m = split_cache_writes(totals["cache_creation_input_tokens"], cache)
+                key = msg.get("id") or d.get("uuid") or f"{path}:{n}"
+                if (cache_1h, cache_5m) != (int(cache.get("ephemeral_1h_input_tokens") or 0), int(cache.get("ephemeral_5m_input_tokens") or 0)):
+                    session.split_fixed.add(key)
                 # A streamed message is written once per content block with the same id; keep the last copy.
-                by_id[msg.get("id") or d.get("uuid") or f"{path}:{n}"] = Message(
-                    stamp,
-                    str(model),
-                    {k: int(usage.get(k) or 0) for k in TOKEN_KEYS},
-                    int(cache.get("ephemeral_1h_input_tokens") or 0),
-                    int(cache.get("ephemeral_5m_input_tokens") or 0),
-                )
+                by_id[key] = Message(stamp, str(model), totals, cache_1h, cache_5m, key)
             content = msg.get("content")
             if not isinstance(content, list):
                 continue
@@ -96,14 +112,26 @@ def read_file(path: Path, session: Session, pr_url: re.Pattern[str]) -> None:
     session.messages += by_id.values()
 
 
+def created(path: Path) -> tuple[float, str]:
+    st = path.stat()
+    return (getattr(st, "st_birthtime", st.st_mtime), str(path))
+
+
 def read_sessions(files: list[Path], repo: str) -> list[Session]:
+    """Sessions in creation order. A forked or handed-off session's transcript repeats its parent's
+    history with the same message ids, so each message counts once, in the earliest-created file that
+    has it. Without this, one long session forked twice counted its history three times (seen
+    2026-11-30: 9,143 message ids in two to four files)."""
     pr_url = re.compile(r"github\.com/" + re.escape(repo) + r"/pull/(\d+)")
     out = []
-    for path in files:
+    counted: set[str] = set()
+    for path in sorted(files, key=created):
         s = Session(path)
         read_file(path, s, pr_url)
         for sub in sorted((path.parent / path.stem / "subagents").glob("*.jsonl")):
             read_file(sub, s, pr_url)
+        s.messages = [m for m in s.messages if not m.key or m.key not in counted]
+        counted.update(m.key for m in s.messages if m.key)
         s.messages.sort(key=lambda m: m.when)
         # Keep the first time each pull request was opened in this session.
         first: dict[int, datetime.datetime] = {}
@@ -159,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--feature", required=True, help="feature name for the tasks CSV")
     ap.add_argument("--out", required=True, help="directory for the run records")
     ap.add_argument("--tasks-csv", required=True, help="tasks CSV to write")
-    ap.add_argument("--window", type=window, action="append", default=[], help="START..END by merge date, UTC (repeat)")
+    ap.add_argument("--window", type=window, action="append", default=[], help="START..END by merge date, UTC (repeat); records are written only for pull requests merged inside a window")
     ap.add_argument("--summary", help="optional JSON file for the per-pull-request totals and gaps")
     args = ap.parse_args(argv)
 
@@ -169,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
 
     out = Path(args.out)
     for pr, models in sorted(per_pr.items()):
+        # With windows given, write records only for pull requests merged inside one, so an old model
+        # with no row in the price table can't stop the check on a week it isn't part of.
+        if args.window and not any(start <= merged[pr] <= end for start, end in args.window):
+            continue
         folder = out / merged[pr].isoformat()
         folder.mkdir(parents=True, exist_ok=True)
         body = {}
@@ -222,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         "no_session_found": gaps,
         "unattributed_tokens": loose,
         "pull_requests_with_five_minute_cache_writes": mixed,
+        "messages_with_cache_split_corrected": sum(len(s.split_fixed) for s in sessions),
         "models": sorted({m for models in per_pr.values() for m in models}),
     }
     if args.summary:
