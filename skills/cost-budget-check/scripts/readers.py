@@ -341,7 +341,7 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
     eval runs keep: usage.input_tokens, output_tokens, cache_read_input_tokens and
     cache_creation_input_tokens counted apart, and the run's own cost_usd or total_cost_usd. Each file is
     one task, or, when a file is an object whose every value has a usage block, each value is one task.
-    Its date is the first YYYY-MM-DD in its path, if any. These records do not split cache writes by
+    Its date is the last YYYY-MM-DD in its path (the one nearest the file), if any. These records do not split cache writes by
     duration, so cache_ttl says which they are: "5m" (the default) or "1h". Claude Code writes the
     one-hour cache; the stated cost beside the priced cost shows which fits. A record whose usage carries
     the API's own split (cache_creation.ephemeral_5m_input_tokens and ephemeral_1h_input_tokens) is priced
@@ -375,9 +375,11 @@ def read_run_records(feature: str, paths: list[Path], cache_ttl: str = "5m") -> 
         else:
             tokens["cache_write_1h" if cache_ttl == "1h" else "cache_write"] = written
         stated = usage.get("cost_usd", data.get("total_cost_usd"))
-        dated = DATED.search(str(path))
+        # The date nearest the file wins: a run folder named for its week
+        # (.../2026-11-29/inputs/runs/2026-11-18/pr-185.json) must not date every record to the folder.
+        dates = DATED.findall(str(path))
         task = f"{path}#{key}" if key else str(path)
-        out.records.append(Record(day(dated.group(1)) if dated else None, feature, str(data["model"]), tokens, whole(usage.get("num_turns"), "turns", where), task, money(stated, where), path.name, "agent run records"))
+        out.records.append(Record(day(dates[-1]) if dates else None, feature, str(data["model"]), tokens, whole(usage.get("num_turns"), "turns", where), task, money(stated, where), path.name, "agent run records"))
     if not out.records:
         raise InputError(f"no run record for {feature} has a model and a usage block ({len(paths)} files looked at).")
     ttl = "one-hour" if cache_ttl == "1h" else "five-minute"
